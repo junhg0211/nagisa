@@ -107,8 +107,6 @@ class NagisaCog(commands.Cog):
                 await people[i+1].move_to(new_channel)
                 await new_channel.edit(user_limit=2)
 
-        print("Periodic task completed.")
-
     @has_permissions(administrator=True)
     @describe(channel="The voice channel to be used as the queue")
     @command(name="set_queue_channel", description="Set the voice channel to be used as the queue")
