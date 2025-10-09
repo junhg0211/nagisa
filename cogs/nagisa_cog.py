@@ -6,6 +6,7 @@ from json import load, dump
 import random
 from discord.ext.commands import has_permissions
 from discord.app_commands import command, describe
+from datetime import datetime, timedelta
 
 
 @dataclass
@@ -37,11 +38,17 @@ class NagisaCog(commands.Cog):
         self.bot = bot
         self.guild_configs = load_config()
         self.channels = dict()
-        self.periodic_task.start()
         self.minutes = dict()
+        self.last_run = datetime.now()
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        self.periodic_task.start()
 
     @tasks.loop(minutes=1)
     async def periodic_task(self):
+        self.last_run = datetime.now()
+
         for guild in self.bot.guilds:
             if guild.id not in self.guild_configs:
                 continue
@@ -51,13 +58,13 @@ class NagisaCog(commands.Cog):
                 tasks = list()
                 queue_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).queue_channel_id
                 if queue_channel_id == 0:
-                    continue
-                queue_channel = guild.get_channel(queue_channel_id)
-                if queue_channel and len(queue_channel.members) > 0:
-                    tasks.append(queue_channel.send(f"{self.guild_configs[guild.id].message}"))
+                    queue_channel = guild.get_channel(queue_channel_id)
+                    if queue_channel and len(queue_channel.members) > 0:
+                        tasks.append(queue_channel.send(f"{self.guild_configs[guild.id].message}"))
                 for channel in self.channels.get(guild.id, []):
                     tasks.append(channel.send(f"{self.guild_configs[guild.id].message}"))
                 await asyncio.wait(tasks)
+            if self.minutes[guild.id] > 0:
                 self.minutes[guild.id] -= 1
                 continue
             self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
@@ -200,6 +207,31 @@ class NagisaCog(commands.Cog):
         self.guild_configs[guild_id].message = message
         save_config(self.guild_configs)
         await interaction.response.send_message("Announcement message updated.")
+
+    @has_permissions(administrator=True)
+    @command(name="force_pair", description="Force immediate pairing of users in the queue")
+    async def force_pair(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
+        self.minutes[guild_id] = 0
+        await self.periodic_task()
+        await interaction.response.send_message("Forced immediate pairing.")
+
+    @command(name="time", description="Show the time remaining until the next pairing")
+    async def time(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
+        if guild_id not in self.minutes:
+            await interaction.response.send_message("Pairing has not been set up for this guild.", ephemeral=True)
+            return
+        time_left = self.minutes[guild_id] - (datetime.now() - self.last_run).seconds / 60
+        seconds = int(time_left * 60) % 60
+        minutes = int(time_left) % 60
+        await interaction.response.send_message(f"Time remaining until next pairing: {minutes} minutes and {seconds} seconds.", ephemeral=True) 
 
 async def setup(bot):
     await bot.add_cog(NagisaCog(bot))
