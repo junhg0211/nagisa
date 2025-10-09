@@ -13,6 +13,9 @@ class GuildConfig:
     queue_channel_id: int = 0
     voice_category_id: int = 0
     channel_name: str = "Voice Channel"
+    announce_channel_id: int = 0
+    message: str = "Pairing in 1 minute! Please be ready."
+    pairing_interval: int = 7
 
 
 def load_config():
@@ -35,10 +38,26 @@ class NagisaCog(commands.Cog):
         self.guild_configs = load_config()
         self.channels = dict()
         self.periodic_task.start()
+        self.minutes = dict()
 
-    @tasks.loop(minutes=10)
+    @tasks.loop(minutes=1)
     async def periodic_task(self):
         for guild in self.bot.guilds:
+            if guild.id not in self.guild_configs:
+                continue
+            if guild.id not in self.minutes:
+                self.minutes[guild.id] = 0
+            if self.minutes[guild.id] == 1:
+                announce_channel_id = self.guild_configs[guild.id].announce_channel_id
+                if announce_channel_id != 0:
+                    announce_channel = guild.get_channel(announce_channel_id)
+                    if announce_channel:
+                        await announce_channel.send(self.guild_configs[guild.id].message)
+            if self.minutes[guild.id] > 0:
+                self.minutes[guild.id] -= 1
+                continue
+            self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
+
             people = list()
 
             guild = self.bot.get_guild(guild.id)
@@ -93,52 +112,107 @@ class NagisaCog(commands.Cog):
     @has_permissions(administrator=True)
     @describe(channel="The voice channel to be used as the queue")
     @command(name="set_queue_channel", description="Set the voice channel to be used as the queue")
-    async def set_queue_channel(self, ctx, channel: discord.VoiceChannel):
-        guild_id = ctx.guild.id
+    async def set_queue_channel(self, interaction: discord.Interaction, channel: discord.VoiceChannel):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
         if guild_id not in self.guild_configs:
             self.guild_configs[guild_id] = GuildConfig(guild_id)
         self.guild_configs[guild_id].queue_channel_id = channel.id
         save_config(self.guild_configs)
-        await ctx.response.send(f"Queue channel set to {channel.name}.")
-        save_config(self.guild_configs)
+        await interaction.response.send_message(f"Queue channel set to {channel.name}.")
 
     @has_permissions(administrator=True)
     @describe(category="The category under which new voice channels will be created")
     @command(name="set_voice_category", description="Set the category under which new voice channels will be created")
-    async def set_voice_category(self, ctx, category: discord.CategoryChannel):
-        guild_id = ctx.guild.id
+    async def set_voice_category(self, interaction: discord.Interaction, category: discord.CategoryChannel):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
         if guild_id not in self.guild_configs:
             self.guild_configs[guild_id] = GuildConfig(guild_id)
         self.guild_configs[guild_id].voice_category_id = category.id
         save_config(self.guild_configs)
-        await ctx.response.send(f"Voice category set to {category.name}.")
-        save_config(self.guild_configs)
+        await interaction.response.send_message(f"Voice category set to {category.name}.")
 
     @has_permissions(administrator=True)
     @describe(name="The base name for newly created voice channels")
     @command(name="set_channel_name", description="Set the base name for newly created voice channels")
-    async def set_channel_name(self, ctx, *, name: str):
-        guild_id = ctx.guild.id
+    async def set_channel_name(self, interaction: discord.Interaction, name: str):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
         if guild_id not in self.guild_configs:
             self.guild_configs[guild_id] = GuildConfig(guild_id)
         self.guild_configs[guild_id].channel_name = name
-        await ctx.response.send(f"Channel name set to {name}.")
         save_config(self.guild_configs)
+        await interaction.response.send_message(f"Channel name set to {name}.")
 
     @has_permissions(administrator=True)
     @command(name="show_config", description="Show the current configuration for this guild")
-    async def show_config(self, ctx):
-        guild_id = ctx.guild.id
+    async def show_config(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
         config = self.guild_configs.get(guild_id, GuildConfig(guild_id))
-        queue_channel = ctx.guild.get_channel(config.queue_channel_id) if config.queue_channel_id != 0 else None
-        voice_category = ctx.guild.get_channel(config.voice_category_id) if config.voice_category_id != 0 else None
+        queue_channel = interaction.guild.get_channel(config.queue_channel_id) if config.queue_channel_id != 0 else None
+        voice_category = interaction.guild.get_channel(config.voice_category_id) if config.voice_category_id != 0 else None
 
         embed = discord.Embed(title="Current Configuration", color=discord.Color.blue())
         embed.add_field(name="Queue Channel", value=queue_channel.name if queue_channel else "Not Set", inline=False)
         embed.add_field(name="Voice Category", value=voice_category.name if voice_category else "Not Set", inline=False)
         embed.add_field(name="Channel Name", value=config.channel_name, inline=False)
+        announce_channel = interaction.guild.get_channel(config.announce_channel_id) if config.announce_channel_id != 0 else None
+        embed.add_field(name="Announcement Channel", value=announce_channel.name if announce_channel else "Not Set", inline=False)
+        embed.add_field(name="Announcement Message", value=config.message, inline=False)
+        embed.add_field(name="Pairing Interval (minutes)", value=str(config.pairing_interval), inline=False)
 
-        await ctx.response.send(embed=embed)
+        await interaction.response.send_message(embed=embed)
+
+    @has_permissions(administrator=True)
+    @describe(minutes="The interval in minutes for pairing users")
+    @command(name="set_interval", description="Set the interval in minutes for pairing users")
+    async def set_interval(self, interaction: discord.Interaction, minutes: int):
+        if minutes < 1:
+            await interaction.response.send_message("Interval must be at least 1 minute.")
+            return
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
+        self.minutes[guild_id] = minutes
+        await interaction.response.send_message(f"Interval set to {minutes} minutes.")
+
+    @has_permissions(administrator=True)
+    @command(name="set_announcement_channel", description="Set the channel for announcements (not implemented)")
+    async def set_announcement_channel(self, interaction: discord.Interaction, channel: discord.TextChannel):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
+        if guild_id not in self.guild_configs:
+            self.guild_configs[guild_id] = GuildConfig(guild_id)
+        self.guild_configs[guild_id].announce_channel_id = channel.id
+        save_config(self.guild_configs)
+        await interaction.response.send_message(f"Announcement channel set to {channel.name}.")
+
+    @has_permissions(administrator=True)
+    @describe(message="The announcement message to be sent")
+    @command(name="set_announcement_message", description="Set the announcement message to be sent")
+    async def set_announcement_message(self, interaction: discord.Interaction, message: str):
+        if interaction.guild is None:
+            await interaction.response.send_message("This command can only be used in a guild.")
+            return
+        guild_id = interaction.guild.id
+        if guild_id not in self.guild_configs:
+            self.guild_configs[guild_id] = GuildConfig(guild_id)
+        self.guild_configs[guild_id].message = message
+        save_config(self.guild_configs)
+        await interaction.response.send_message("Announcement message updated.")
 
 async def setup(bot):
     await bot.add_cog(NagisaCog(bot))
