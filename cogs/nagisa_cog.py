@@ -1,4 +1,5 @@
 from discord.ext import commands, tasks
+import asyncio
 import discord
 from dataclasses import dataclass
 from json import load, dump
@@ -13,7 +14,6 @@ class GuildConfig:
     queue_channel_id: int = 0
     voice_category_id: int = 0
     channel_name: str = "Voice Channel"
-    announce_channel_id: int = 0
     message: str = "Pairing in 1 minute! Please be ready."
     pairing_interval: int = 7
 
@@ -48,12 +48,16 @@ class NagisaCog(commands.Cog):
             if guild.id not in self.minutes:
                 self.minutes[guild.id] = 0
             if self.minutes[guild.id] == 1:
-                announce_channel_id = self.guild_configs[guild.id].announce_channel_id
-                if announce_channel_id != 0:
-                    announce_channel = guild.get_channel(announce_channel_id)
-                    if announce_channel:
-                        await announce_channel.send(self.guild_configs[guild.id].message)
-            if self.minutes[guild.id] > 0:
+                tasks = list()
+                queue_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).queue_channel_id
+                if queue_channel_id == 0:
+                    continue
+                queue_channel = guild.get_channel(queue_channel_id)
+                if queue_channel and len(queue_channel.members) > 0:
+                    tasks.append(queue_channel.send(f"{self.guild_configs[guild.id].message}"))
+                for channel in self.channels.get(guild.id, []):
+                    tasks.append(channel.send(f"{self.guild_configs[guild.id].message}"))
+                await asyncio.wait(tasks)
                 self.minutes[guild.id] -= 1
                 continue
             self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
@@ -164,8 +168,6 @@ class NagisaCog(commands.Cog):
         embed.add_field(name="Queue Channel", value=queue_channel.name if queue_channel else "Not Set", inline=False)
         embed.add_field(name="Voice Category", value=voice_category.name if voice_category else "Not Set", inline=False)
         embed.add_field(name="Channel Name", value=config.channel_name, inline=False)
-        announce_channel = interaction.guild.get_channel(config.announce_channel_id) if config.announce_channel_id != 0 else None
-        embed.add_field(name="Announcement Channel", value=announce_channel.name if announce_channel else "Not Set", inline=False)
         embed.add_field(name="Announcement Message", value=config.message, inline=False)
         embed.add_field(name="Pairing Interval (minutes)", value=str(config.pairing_interval), inline=False)
 
@@ -184,19 +186,6 @@ class NagisaCog(commands.Cog):
         guild_id = interaction.guild.id
         self.minutes[guild_id] = minutes
         await interaction.response.send_message(f"Interval set to {minutes} minutes.")
-
-    @has_permissions(administrator=True)
-    @command(name="set_announcement_channel", description="Set the channel for announcements (not implemented)")
-    async def set_announcement_channel(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        if interaction.guild is None:
-            await interaction.response.send_message("This command can only be used in a guild.")
-            return
-        guild_id = interaction.guild.id
-        if guild_id not in self.guild_configs:
-            self.guild_configs[guild_id] = GuildConfig(guild_id)
-        self.guild_configs[guild_id].announce_channel_id = channel.id
-        save_config(self.guild_configs)
-        await interaction.response.send_message(f"Announcement channel set to {channel.name}.")
 
     @has_permissions(administrator=True)
     @describe(message="The announcement message to be sent")
