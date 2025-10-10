@@ -121,12 +121,11 @@ class NagisaCog(commands.Cog):
             # create new voice channels for a pair
             random.shuffle(people)
             last_channel = None
-            for i in range(0, len(people) - 1, 2):
+            for i in range(0, len(people), 2):
                 if len(people) - i == 1:
                     if last_channel:
                         await last_channel.set_permissions(people[i], connect=True)
                         await people[i].move_to(last_channel)
-                        await last_channel.edit(user_limit=3)
                     break
                 channel_name = f"Voice Channel {people[i].name} & {people[i+1].name}"
                 new_channel = await guild.create_voice_channel(channel_name, category=category)
