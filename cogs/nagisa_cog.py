@@ -46,6 +46,24 @@ class NagisaCog(commands.Cog):
     async def on_ready(self):
         self.periodic_task.start()
 
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member, before, after):
+        if member.bot:
+            return
+        if after.channel is not None and len(after.channel.members) == 2:
+            category_id = self.guild_configs.get(member.guild.id, GuildConfig(member.guild.id)).voice_category_id
+            if category_id != 0 and after.channel.category_id == category_id:
+                category = member.guild.get_channel(category_id)
+                if category and isinstance(category, discord.CategoryChannel):
+                    new_channel = await member.guild.create_voice_channel(
+                        f"{self.guild_configs.get(member.guild.id, GuildConfig(member.guild.id)).channel_name} {member.name}",
+                        category=category)
+                    for m in after.channel.members:
+                        await new_channel.set_permissions(m, connect=True)
+                        await m.move_to(new_channel)
+                    await new_channel.edit(user_limit=2)
+
+
     @tasks.loop(minutes=1)
     async def periodic_task(self):
         self.last_run = datetime.now()
