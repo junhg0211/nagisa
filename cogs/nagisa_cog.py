@@ -146,7 +146,7 @@ class NagisaCog(commands.Cog):
                     else:
                         await people[i].move_to(queue_channel)
                     break
-                channel_name = f"Voice Channel {people[i].name} & {people[i+1].name}"
+                channel_name = f"{self.guild_configs[category.guild.id].channel_name} {people[i].name} & {people[i+1].name}"
                 new_channel = await guild.create_voice_channel(channel_name, category=category)
                 await new_channel.set_permissions(people[i], connect=True)
                 await new_channel.set_permissions(people[i+1], connect=True)
