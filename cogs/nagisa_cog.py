@@ -54,7 +54,7 @@ class NagisaCog(commands.Cog):
             if guild.id not in self.guild_configs:
                 continue
             if guild.id not in self.minutes:
-                self.minutes[guild.id] = 0
+                self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
             if self.minutes[guild.id] == 1:
                 tasks = list()
                 queue_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).queue_channel_id
@@ -205,6 +205,8 @@ class NagisaCog(commands.Cog):
         indicator_channel = interaction.guild.get_channel(config.indicator_channel_id)
         if indicator_channel is not None and isinstance(indicator_channel, discord.VoiceChannel):
             embed.add_field(name="Indicator Channel", value=(indicator_channel.name if config.indicator_channel_id != 0 and interaction.guild.get_channel(config.indicator_channel_id) else "Not Set"), inline=False)
+        else:
+            embed.add_field(name="Indicator Channel", value="Not Set", inline=False)
 
         await interaction.response.send_message(embed=embed)
 
@@ -260,7 +262,7 @@ class NagisaCog(commands.Cog):
         time_left = self.minutes[guild_id] - (datetime.now() - self.last_run).total_seconds() / 60
         seconds = int(time_left * 60) % 60
         minutes = int(time_left) % 60
-        await interaction.response.send_message(f"Time remaining until next pairing: {minutes} minutes and {seconds} seconds.", ephemeral=True)
+        await interaction.response.send_message(f"Time remaining until next pairing: {minutes} minutes and {seconds} seconds.")
 
     @command(name="enlong", description="Extend your stay in the current voice channel by 5 minutes")
     async def enlong(self, interaction: discord.Interaction):
@@ -278,7 +280,8 @@ class NagisaCog(commands.Cog):
         await interaction.response.send_message("Your stay in this voice channel has been extended by a session.")
 
     @has_permissions(administrator=True)
-    @ command(name="set_indicator_channel", description="Set the voice channel where the last time will be indicated")
+    @describe(channel="The voice channel where the last time will be indicated")
+    @command(name="set_indicator_channel", description="Set the voice channel where the last time will be indicated")
     async def set_indicator_channel(self, interaction: discord.Interaction, channel: discord.VoiceChannel):
         if interaction.guild is None:
             await interaction.response.send_message("This command can only be used in a guild.")
@@ -289,6 +292,7 @@ class NagisaCog(commands.Cog):
         self.guild_configs[guild_id].indicator_channel_id = channel.id
         save_config(self.guild_configs)
         await interaction.response.send_message(f"Indicator channel set to {channel.name}.")
+
 
 async def setup(bot):
     await bot.add_cog(NagisaCog(bot))
