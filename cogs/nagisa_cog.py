@@ -56,21 +56,17 @@ class NagisaCog(commands.Cog):
             if guild.id not in self.minutes:
                 self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
             if self.minutes[guild.id] == 1:
-                tasks = list()
                 queue_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).queue_channel_id
                 if queue_channel_id == 0:
                     queue_channel = guild.get_channel(queue_channel_id)
                     if queue_channel and len(queue_channel.members) > 0:
-                        tasks.append(queue_channel.send(f"{self.guild_configs[guild.id].message}"))
+                        await queue_channel.send(f"{self.guild_configs[guild.id].message}")
                 category_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).voice_category_id
                 category = guild.get_channel(category_id) if category_id != 0 else None
                 if category and isinstance(category, discord.CategoryChannel):
                     for channel in category.channels:
-                        if not isinstance(channel, discord.VoiceChannel):
-                            continue
-                        if len(channel.members) > 0:
-                            tasks.append(channel.send(f"{self.guild_configs[guild.id].message}"))
-                await asyncio.gather(*tasks)
+                        if isinstance(channel, discord.VoiceChannel) and len(channel.members) > 0:
+                            await channel.send(f"{self.guild_configs[guild.id].message}")
             indicator_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).indicator_channel_id
             if indicator_channel_id != 0:
                 indicator_channel = guild.get_channel(indicator_channel_id)
