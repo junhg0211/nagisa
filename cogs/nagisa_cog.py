@@ -37,7 +37,6 @@ class NagisaCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.guild_configs = load_config()
-        self.channels = dict()
         self.minutes = dict()
         self.last_run = datetime.now()
 
@@ -61,20 +60,24 @@ class NagisaCog(commands.Cog):
                     queue_channel = guild.get_channel(queue_channel_id)
                     if queue_channel and len(queue_channel.members) > 0:
                         tasks.append(queue_channel.send(f"{self.guild_configs[guild.id].message}"))
-                for channel in self.channels.get(guild.id, []):
-                    tasks.append(channel.send(f"{self.guild_configs[guild.id].message}"))
-                await asyncio.wait(tasks)
+                category_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).voice_category_id
+                category = guild.get_channel(category_id) if category_id != 0 else None
+                if category and isinstance(category, discord.CategoryChannel):
+                    for channel in category.channels:
+                        if not isinstance(channel, discord.VoiceChannel):
+                            continue
+                        if len(channel.members) > 0:
+                            tasks.append(channel.send(f"{self.guild_configs[guild.id].message}"))
+                await asyncio.gather(*tasks)
             if self.minutes[guild.id] > 0:
                 self.minutes[guild.id] -= 1
                 continue
             self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
 
             people = list()
-
             guild = self.bot.get_guild(guild.id)
             if not guild:
                 continue
-
             queue_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).queue_channel_id
             if queue_channel_id == 0:
                 continue
@@ -87,36 +90,42 @@ class NagisaCog(commands.Cog):
                 if not member.bot:
                     people.append(member)
 
-            for channel in self.channels.get(guild.id, []):
+            category_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).voice_category_id
+            category = guild.get_channel(category_id) if category_id != 0 else None
+            if not category or not isinstance(category, discord.CategoryChannel):
+                self.guild_configs[guild.id].voice_category_id = 0
+                save_config(self.guild_configs)
+                continue
+            channels = list()
+            for channel in category.channels:
+                if channel.id == queue_channel.id:
+                    continue
+                if not isinstance(channel, discord.VoiceChannel):
+                    continue
                 for member in channel.members:
                     people.append(member)
-                    await member.move_to(queue_channel)
-
-                try:
-                    await channel.delete()
-                except discord.Forbidden:
-                    pass
-                except discord.HTTPException:
-                    pass
-                self.channels[guild.id].remove(channel)
+                channels.append(channel)
 
             # create new voice channels for a pair
             random.shuffle(people)
-            category_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).voice_category_id
-            category = guild.get_channel(category_id) if category_id != 0 else None
-            self.channels[guild.id] = list()
             for i in range(0, len(people) - 1, 2):
                 if len(people) - i == 1:
                     await people[i].move_to(queue_channel)
-
+                    break
                 channel_name = f"Voice Channel {people[i].name} & {people[i+1].name}"
                 new_channel = await guild.create_voice_channel(channel_name, category=category)
-                self.channels[guild.id].append(new_channel)
                 await new_channel.set_permissions(people[i], connect=True)
                 await new_channel.set_permissions(people[i+1], connect=True)
                 await people[i].move_to(new_channel)
                 await people[i+1].move_to(new_channel)
                 await new_channel.edit(user_limit=2)
+
+            # clean up empty channels
+            tasks = list()
+            for channel in channels:
+                if len(channel.members) == 0:
+                    tasks.append(channel.delete())
+            await asyncio.gather(*tasks)
 
     @has_permissions(administrator=True)
     @describe(channel="The voice channel to be used as the queue")
@@ -214,10 +223,11 @@ class NagisaCog(commands.Cog):
         if interaction.guild is None:
             await interaction.response.send_message("This command can only be used in a guild.")
             return
+        await interaction.response.defer()
         guild_id = interaction.guild.id
         self.minutes[guild_id] = 0
         await self.periodic_task()
-        await interaction.response.send_message("Forced immediate pairing.")
+        await interaction.edit_original_response(content="Forced pairing executed.")
 
     @command(name="time", description="Show the time remaining until the next pairing")
     async def time(self, interaction: discord.Interaction):
