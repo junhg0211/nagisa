@@ -56,28 +56,31 @@ class NagisaCog(commands.Cog):
             if guild.id not in self.minutes:
                 self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
             if self.minutes[guild.id] == 1:
+                tasks = list()
                 queue_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).queue_channel_id
-                if queue_channel_id == 0:
+                if queue_channel_id != 0:
                     queue_channel = guild.get_channel(queue_channel_id)
                     if queue_channel and len(queue_channel.members) > 0:
-                        await queue_channel.send(f"{self.guild_configs[guild.id].message}")
+                        tasks.append(queue_channel.send(f"{self.guild_configs[guild.id].message}"))
                 category_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).voice_category_id
                 category = guild.get_channel(category_id) if category_id != 0 else None
                 if category and isinstance(category, discord.CategoryChannel):
                     for channel in category.channels:
                         if isinstance(channel, discord.VoiceChannel) and len(channel.members) > 0:
-                            await channel.send(f"{self.guild_configs[guild.id].message}")
-            indicator_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).indicator_channel_id
-            if indicator_channel_id != 0:
-                indicator_channel = guild.get_channel(indicator_channel_id)
-                if indicator_channel and isinstance(indicator_channel, discord.VoiceChannel):
-                    last_time = datetime.now() + timedelta(minutes=self.minutes[guild.id])
-                    time_str = last_time.strftime("%H:%M:%S")
-                    await indicator_channel.edit(name=f"Next Pairing: {time_str}")
+                            tasks.append(channel.send(f"{self.guild_configs[guild.id].message}"))
+                if tasks:
+                    await asyncio.gather(*tasks)
+
             if self.minutes[guild.id] > 0:
                 self.minutes[guild.id] -= 1
                 continue
             self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
+
+            if self.guild_configs[guild.id].indicator_channel_id != 0:
+                indicator_channel = guild.get_channel(self.guild_configs[guild.id].indicator_channel_id)
+                if indicator_channel and isinstance(indicator_channel, discord.VoiceChannel):
+                    next_time = datetime.now() + timedelta(minutes=self.guild_configs[guild.id].pairing_interval)
+                    await indicator_channel.edit(name=f"Next Pairing: {next_time.strftime('%H:%M:%S')}")
 
             people = list()
             guild = self.bot.get_guild(guild.id)
@@ -217,7 +220,8 @@ class NagisaCog(commands.Cog):
             await interaction.response.send_message("This command can only be used in a guild.")
             return
         guild_id = interaction.guild.id
-        self.minutes[guild_id] = minutes
+        self.guild_configs.setdefault(guild_id, GuildConfig(guild_id)).pairing_interval = minutes
+        save_config(self.guild_configs)
         await interaction.response.send_message(f"Interval set to {minutes} minutes.")
 
     @has_permissions(administrator=True)
