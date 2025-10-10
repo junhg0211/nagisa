@@ -259,9 +259,10 @@ class NagisaCog(commands.Cog):
         if guild_id not in self.minutes:
             await interaction.response.send_message("Pairing has not been set up for this guild.", ephemeral=True)
             return
-        time_left = self.minutes[guild_id] - (datetime.now() - self.last_run).total_seconds() / 60
-        seconds = int(time_left * 60) % 60
-        minutes = int(time_left) % 60
+        time_left = 60 * self.minutes[guild_id] - (datetime.now() - self.last_run).total_seconds() + 60
+        if time_left < 0:
+            time_left = 0
+        minutes, seconds = divmod(int(time_left), 60)
         await interaction.response.send_message(f"Time remaining until next pairing: {minutes} minutes and {seconds} seconds.")
 
     @command(name="enlong", description="Extend your stay in the current voice channel by 5 minutes")
