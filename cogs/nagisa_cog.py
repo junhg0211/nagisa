@@ -74,7 +74,7 @@ class NagisaCog(commands.Cog):
             if self.minutes[guild.id] > 0:
                 self.minutes[guild.id] -= 1
                 continue
-            self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
+            self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval - 1
 
             if self.guild_configs[guild.id].indicator_channel_id != 0:
                 indicator_channel = guild.get_channel(self.guild_configs[guild.id].indicator_channel_id)
