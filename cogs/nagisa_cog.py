@@ -47,21 +47,26 @@ class NagisaCog(commands.Cog):
         self.periodic_task.start()
 
     @commands.Cog.listener()
-    async def on_voice_state_update(self, member, before, after):
+    async def on_voice_state_update(self, member, _, after):
         if member.bot:
             return
-        if after.channel is not None and len(after.channel.members) == 2:
-            category_id = self.guild_configs.get(member.guild.id, GuildConfig(member.guild.id)).voice_category_id
-            if category_id != 0 and after.channel.category_id != category_id:
-                category = member.guild.get_channel(category_id)
-                if category and isinstance(category, discord.CategoryChannel):
-                    new_channel = await member.guild.create_voice_channel(
-                        f"{self.guild_configs.get(member.guild.id, GuildConfig(member.guild.id)).channel_name} {member.name}",
-                        category=category)
-                    for m in after.channel.members:
-                        await new_channel.set_permissions(m, connect=True)
-                        await m.move_to(new_channel)
-                    await new_channel.edit(user_limit=2)
+        if after.channel is not None \
+                and isinstance(after.channel, discord.VoiceChannel) \
+                and after.channel.id == self.guild_configs.get(after.channel.guild.id, GuildConfig(0)).queue_channel_id \
+                and (category_id := self.guild_configs.get(member.guild.id, GuildConfig(member.guild.id)).voice_category_id) != 0 \
+                and (category := member.guild.get_channel(category_id)) is not None \
+                and isinstance(category, discord.CategoryChannel):
+            if len(after.channel.members) >= 2:
+                new_channel = await member.guild.create_voice_channel(
+                    f"{self.guild_configs.get(member.guild.id, GuildConfig(member.guild.id)).channel_name} {member.name}",
+                    category=category)
+                for m in after.channel.members:
+                    await new_channel.set_permissions(m, connect=True)
+                    await m.move_to(new_channel)
+                await new_channel.edit(user_limit=2)
+            elif len(after.channel.members) == 1 and len(category.channels) >= 1:
+                await member.move_to(random.choice(category.channels))
+
 
     @tasks.loop(minutes=1)
     async def periodic_task(self):
@@ -83,7 +88,7 @@ class NagisaCog(commands.Cog):
                 category = guild.get_channel(category_id) if category_id != 0 else None
                 if category and isinstance(category, discord.CategoryChannel):
                     for channel in category.channels:
-                        if isinstance(channel, discord.VoiceChannel) and len(channel.members) > 0:
+                        if isinstance(channel, discord.VoiceChannel) and len(channel.members) > 0 and channel.id not in self.enlonged:
                             tasks.append(channel.send(f"{self.guild_configs[guild.id].message}"))
                 if tasks:
                     await asyncio.gather(*tasks)
