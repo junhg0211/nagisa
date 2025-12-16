@@ -79,11 +79,6 @@ class NagisaCog(commands.Cog):
                 self.minutes[guild.id] = self.guild_configs[guild.id].pairing_interval
             if self.minutes[guild.id] == 1:
                 tasks = list()
-                queue_channel_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).queue_channel_id
-                if queue_channel_id != 0:
-                    queue_channel = guild.get_channel(queue_channel_id)
-                    if queue_channel and len(queue_channel.members) > 0:
-                        tasks.append(queue_channel.send(f"{self.guild_configs[guild.id].message}"))
                 category_id = self.guild_configs.get(guild.id, GuildConfig(guild.id)).voice_category_id
                 category = guild.get_channel(category_id) if category_id != 0 else None
                 if category and isinstance(category, discord.CategoryChannel):
